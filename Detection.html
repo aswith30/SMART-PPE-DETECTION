@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartPPE — Industrial Safety Detection</title>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0c0f; --bg2: #0f1215; --bg3: #141820; --panel: #131820;
+    --panel2: #1a2030; --border: rgba(255,255,255,0.06); --border2: rgba(255,255,255,0.12);
+    --green: #00e57a; --green-dim: rgba(0,229,122,0.12); --red: #ff4757;
+    --red-dim: rgba(255,71,87,0.12); --amber: #ffb300; --amber-dim: rgba(255,179,0,0.12);
+    --blue: #4da6ff; --text: #e8eaf0; --text2: #7a8499; --text3: #4a5268;
+    --font-display: 'Rajdhani', sans-serif; --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: 'Inter', sans-serif; min-height: 100vh; overflow-x: hidden; }
+  
+  body::before {
+    content: ''; position: fixed; inset: 0;
+    background-image: linear-gradient(rgba(0,229,122,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(0,229,122,0.03) 1px, transparent 1px);
+    background-size: 40px 40px; z-index: 0; pointer-events: none;
+  }
+
+  .page { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; padding: 20px; }
+
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 24px; background: var(--panel); border: 1px solid var(--border2);
+    border-radius: 12px; margin-bottom: 16px;
+  }
+  .brand-name { font-family: var(--font-display); font-size: 22px; font-weight: 700; letter-spacing: 2px; }
+  .brand-name span { color: var(--green); }
+
+  .main { display: grid; grid-template-columns: 1fr 350px; gap: 16px; }
+
+  .cam-card { background: var(--panel); border: 1px solid var(--border2); border-radius: 12px; overflow: hidden; }
+  .feed-wrap { position: relative; background: #000; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; }
+  video, #uploadImgPreview { width: 100%; height: 100%; object-fit: contain; display: none; }
+  
+  .scan-bar {
+    position: absolute; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--green), #fff, var(--green), transparent);
+    animation: scanDown 2.5s linear infinite; display: none; z-index: 5;
+  }
+  @keyframes scanDown { from{top:0%} to{top:100%} }
+
+  .panel { background: var(--panel); border: 1px solid var(--border2); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .panel-head { font-family: var(--font-mono); font-size: 10px; color: var(--text3); text-transform: uppercase; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 5px; }
+
+  .ppe-list-container { max-height: 400px; overflow-y: auto; padding-right: 5px; }
+  .ppe-list-container::-webkit-scrollbar { width: 4px; }
+  .ppe-list-container::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  .ppe-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 8px; background: var(--bg3); margin-bottom: 6px; border: 1px solid var(--border); transition: 0.3s; }
+  .ppe-row.detected { border-color: var(--green); background: var(--green-dim); }
+  .ppe-row.missing { border-color: var(--red); background: var(--red-dim); }
+  
+  .ppe-badge { font-size: 10px; font-family: var(--font-mono); padding: 2px 7px; border-radius: 4px; min-width: 50px; text-align: center; }
+  .badge-yes { background: var(--green-dim); color: var(--green); }
+  .badge-no { background: var(--red-dim); color: var(--red); }
+  .badge-idle { background: rgba(255,255,255,0.05); color: var(--text3); }
+
+  .btn-start { background: var(--green); color: #000; border: none; padding: 10px 20px; border-radius: 8px; font-weight: 700; cursor: pointer; font-family: var(--font-display); box-shadow: 0 4px 14px rgba(0,229,122,0.3); }
+  .btn-start.stop { background: var(--red); color: #fff; box-shadow: 0 4px 14px rgba(255,71,87,0.3); }
+  
+  .btn-export { background: transparent; border: 1px solid var(--amber); color: var(--amber); padding: 8px 15px; border-radius: 8px; cursor: pointer; font-size: 12px; transition: 0.3s; }
+  .btn-export:hover { background: var(--amber-dim); }
+
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat-box { background: var(--bg3); padding: 10px; border-radius: 8px; text-align: center; border: 1px solid var(--border); }
+  .stat-num { font-size: 24px; font-weight: 700; font-family: var(--font-display); }
+
+  #alertLog { max-height: 150px; overflow-y: auto; font-size: 11px; }
+  .alert-entry { padding: 6px; border-radius: 4px; margin-bottom: 5px; border-left: 3px solid var(--blue); background: rgba(255,255,255,0.03); }
+  .alert-danger { border-color: var(--red); color: #ff8a8a; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <div class="header">
+    <div class="brand-name">SMART<span>PPE</span> v1.1</div>
+    <button class="btn-export" onclick="downloadReport()">📥 Download Report</button>
+  </div>
+
+  <div class="main">
+    <div class="cam-card">
+      <div class="feed-wrap">
+        <video id="videoEl" autoplay muted playsinline></video>
+        <img id="uploadImgPreview">
+        <div class="scan-bar" id="scanBar"></div>
+        <div id="placeholder" style="color:var(--text3); font-family: var(--font-mono);">[ SYSTEM STANDBY ]</div>
+      </div>
+      
+      <div style="padding: 15px; display: flex; gap: 10px; align-items: center; background: var(--bg2);">
+        <button class="btn-start" id="startBtn" onclick="toggleCamera()">START LIVE SCAN</button>
+        <input type="file" id="fileInput" hidden onchange="handleFileUpload(event)">
+        <button onclick="document.getElementById('fileInput').click()" style="background:var(--bg3); border:1px solid var(--border2); color:white; padding:8px 15px; border-radius:8px; cursor:pointer;">Upload Photo</button>
+        <div id="frameInfo" style="font-family:var(--font-mono); font-size:11px; color:var(--text3); margin-left:auto;">SYSTEM READY</div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <div class="panel-head">Detection Matrix</div>
+        <div class="ppe-list-container" id="ppeList"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">Performance Stats</div>
+        <div class="stats-grid">
+          <div class="stat-box"><div class="stat-num" id="statViolations" style="color:var(--red)">0</div><div style="font-size:10px; color:var(--text3)">ALERTS</div></div>
+          <div class="stat-box"><div class="stat-num" id="statFrames">0</div><div style="font-size:10px; color:var(--text3)">SAMPLES</div></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">Activity Log</div>
+        <div id="alertLog"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const API_URL = 'http://127.0.0.1:5000/predict';
+  
+  // FULL CLASS LIST
+  const PPE_CLASSES = [
+    { key: 'person', label: 'Person', icon: '🧍', isViolation: false },
+    { key: 'hardhat', label: 'Hardhat', icon: '⛑️', isViolation: false },
+    { key: 'safety_vest', label: 'Safety Vest', icon: '🦺', isViolation: false },
+    { key: 'mask', label: 'Mask', icon: '😷', isViolation: false },
+    { key: 'no_hardhat', label: 'NO-Hardhat', icon: '🚫', isViolation: true },
+    { key: 'no_safety_vest', label: 'NO-Safety Vest', icon: '🚫', isViolation: true },
+    { key: 'no_mask', label: 'NO-Mask', icon: '🚫', isViolation: true },
+    { key: 'gloves', label: 'Safety Gloves', icon: '🧤', isViolation: false },
+    { key: 'safety_glasses', label: 'Glasses', icon: '🥽', isViolation: false },
+    { key: 'boots', label: 'Boots', icon: '🥾', isViolation: false },
+    { key: 'safety_cone', label: 'Safety Cone', icon: '⚠️', isViolation: false }
+  ];
+
+  let isRunning = false;
+  let detectInterval = null;
+  let sessionFrames = 0;
+  let sessionViolations = 0;
+  let lastData = {}; // For report generation
+
+  function initPPEList() {
+    const list = document.getElementById('ppeList');
+    list.innerHTML = PPE_CLASSES.map(c => `
+      <div class="ppe-row" id="row_${c.key}">
+        <span style="font-size:13px">${c.icon} ${c.label}</span>
+        <div>
+          <span id="cnt_${c.key}" style="font-family:var(--font-mono); font-weight:bold; margin-right:10px">0</span>
+          <span class="ppe-badge badge-idle" id="badge_${c.key}">IDLE</span>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function toggleCamera() {
+    const video = document.getElementById('videoEl');
+    const btn = document.getElementById('startBtn');
+    
+    if (!isRunning) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+        video.srcObject = stream;
+        video.style.display = 'block';
+        document.getElementById('placeholder').style.display = 'none';
+        document.getElementById('scanBar').style.display = 'block';
+        isRunning = true;
+        btn.textContent = 'STOP SCAN';
+        btn.classList.add('stop');
+        detectInterval = setInterval(captureAndPredict, 3000);
+        addLog("Live stream started.", "info");
+      } catch (err) {
+        alert("Camera access denied!");
+      }
+    } else {
+      location.reload();
+    }
+  }
+
+  async function captureAndPredict() {
+    const video = document.getElementById('videoEl');
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    
+    canvas.toBlob(async (blob) => {
+      const formData = new FormData();
+      formData.append('image', blob, 'frame.jpg');
+      try {
+        const resp = await fetch(API_URL, { method: 'POST', body: formData });
+        const data = await resp.json();
+        lastData = data;
+        updateUI(data);
+      } catch (e) { document.getElementById('frameInfo').textContent = "OFFLINE"; }
+    }, 'image/jpeg', 0.8);
+  }
+
+  function handleFileUpload(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      document.getElementById('uploadImgPreview').src = ev.target.result;
+      document.getElementById('uploadImgPreview').style.display = 'block';
+      document.getElementById('videoEl').style.display = 'none';
+      document.getElementById('placeholder').style.display = 'none';
+      document.getElementById('scanBar').style.display = 'block';
+
+      const formData = new FormData();
+      formData.append('image', file);
+      const resp = await fetch(API_URL, { method: 'POST', body: formData });
+      const data = await resp.json();
+      lastData = data;
+      updateUI(data);
+      setTimeout(() => document.getElementById('scanBar').style.display = 'none', 1000);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function updateUI(data) {
+    sessionFrames++;
+    let frameViolations = 0;
+    
+    // Reset Rows
+    PPE_CLASSES.forEach(c => {
+      document.getElementById('cnt_'+c.key).textContent = '0';
+      document.getElementById('row_'+c.key).className = 'ppe-row';
+      document.getElementById('badge_'+c.key).className = 'ppe-badge badge-idle';
+      document.getElementById('badge_'+c.key).textContent = 'IDLE';
+    });
+
+    // Map Backend results to UI
+    Object.entries(data).forEach(([label, info]) => {
+      const key = label.toLowerCase().replace(/[-\s]/g, '_');
+      const row = document.getElementById('row_' + key);
+      const badge = document.getElementById('badge_' + key);
+      const cnt = document.getElementById('cnt_' + key);
+
+      if (row) {
+        cnt.textContent = info.count;
+        const config = PPE_CLASSES.find(p => p.key === key);
+        
+        if (config.isViolation) {
+          row.classList.add('missing');
+          badge.textContent = 'ALERT';
+          badge.className = 'ppe-badge badge-no';
+          frameViolations++;
+        } else {
+          row.classList.add('detected');
+          badge.textContent = 'SAFE';
+          badge.className = 'ppe-badge badge-yes';
+        }
+      }
+    });
+
+    if (frameViolations > 0) {
+      sessionViolations++;
+      addLog(`VIOLATION: ${frameViolations} items missing!`, "danger");
+    }
+
+    document.getElementById('statViolations').textContent = sessionViolations;
+    document.getElementById('statFrames').textContent = sessionFrames;
+    document.getElementById('frameInfo').textContent = "LAST SCAN: SUCCESSful";
+  }
+
+  function addLog(msg, type) {
+    const log = document.getElementById('alertLog');
+    const div = document.createElement('div');
+    div.className = 'alert-entry' + (type === 'danger' ? ' alert-danger' : '');
+    div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+    log.prepend(div);
+  }
+
+  function downloadReport() {
+    let reportText = `=== SMART PPE SYSTEM REPORT ===\n`;
+    reportText += `Date: ${new Date().toLocaleString()}\n`;
+    reportText += `Total Samples: ${sessionFrames}\n`;
+    reportText += `Violation Alerts: ${sessionViolations}\n`;
+    reportText += `-------------------------------\n`;
+    reportText += `DETECTION SNAPSHOT:\n`;
+    
+    PPE_CLASSES.forEach(c => {
+        const count = document.getElementById('cnt_'+c.key).textContent;
+        reportText += `${c.label}: ${count}\n`;
+    });
+    
+    reportText += `\nSystem Status: ${sessionViolations > 0 ? "ACTION REQUIRED" : "COMPLIANT"}\n`;
+    reportText += `===============================`;
+
+    const blob = new Blob([reportText], { type: 'text/plain' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `PPE_Report_${Date.now()}.txt`;
+    a.click();
+    window.URL.revokeObjectURL(url);
+  }
+
+  initPPEList();
+</script>
+</body>
+</html>
